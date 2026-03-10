@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Netmon — Network Monitor</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f0f2f5;
+      color: #1a1a2e;
+      min-height: 100vh;
+    }
+
+    /* ── Header ── */
+    header {
+      background: #1a1a2e;
+      color: #fff;
+      padding: 0 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 56px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      box-shadow: 0 2px 8px rgba(0,0,0,.3);
+    }
+    .logo { font-size: 1.2rem; font-weight: 700; letter-spacing: .05em; }
+    .logo span { color: #60a5fa; }
+
+    nav { display: flex; gap: 4px; }
+    nav button {
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      padding: 6px 16px;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background .15s, color .15s;
+    }
+    nav button:hover { background: #ffffff18; color: #e2e8f0; }
+    nav button.active { background: #2563eb; color: #fff; }
+
+    .refresh-info { font-size: 0.75rem; color: #64748b; }
+
+    /* ── Layout ── */
+    main { max-width: 1280px; margin: 0 auto; padding: 1.5rem 2rem; }
+
+    section { display: none; }
+    section.active { display: block; }
+
+    .page-title {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 1rem;
+      padding-bottom: .5rem;
+      border-bottom: 2px solid #e2e8f0;
+    }
+
+    /* ── Stat Cards ── */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .card {
+      background: #fff;
+      border-radius: 10px;
+      padding: 1.25rem 1.5rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+      border-left: 4px solid #e2e8f0;
+    }
+    .card.passing { border-left-color: #22c55e; }
+    .card.failing { border-left-color: #ef4444; }
+    .card.unknown { border-left-color: #94a3b8; }
+    .card h3 {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: #64748b;
+      margin-bottom: .4rem;
+    }
+    .card .value { font-size: 2.25rem; font-weight: 700; color: #1e293b; }
+    .card.passing .value { color: #16a34a; }
+    .card.failing .value { color: #dc2626; }
+    .card.unknown .value { color: #94a3b8; }
+
+    /* ── Subsection title ── */
+    .sub-title {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #475569;
+      margin: 1.25rem 0 .75rem;
+    }
+
+    /* ── Tables ── */
+    .table-wrap {
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+      overflow: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    thead th {
+      background: #f8fafc;
+      color: #475569;
+      font-weight: 600;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      padding: .65rem 1rem;
+      text-align: left;
+      border-bottom: 1px solid #e2e8f0;
+      white-space: nowrap;
+    }
+    tbody td {
+      padding: .65rem 1rem;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: middle;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: #f8fafc; }
+
+    .empty-row td { text-align: center; color: #94a3b8; padding: 2rem; font-size: 0.875rem; }
+    .all-ok td   { text-align: center; color: #16a34a; padding: 1.5rem; font-size: 0.875rem; font-weight: 500; }
+
+    /* ── Badges ── */
+    .badge {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: .04em;
+      white-space: nowrap;
+    }
+    .badge-ok      { background: #dcfce7; color: #15803d; }
+    .badge-fail    { background: #fee2e2; color: #b91c1c; }
+    .badge-slow    { background: #fef9c3; color: #a16207; }
+    .badge-unknown { background: #f1f5f9; color: #94a3b8; }
+
+    /* ── Type tags ── */
+    .tag {
+      display: inline-block;
+      background: #eff6ff;
+      color: #2563eb;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.72rem;
+      font-family: monospace;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    /* ── Misc ── */
+    .mono      { font-family: 'Courier New', monospace; font-size: 0.82rem; }
+    .secondary { color: #94a3b8; font-size: 0.78rem; }
+    .svc-name  { font-weight: 600; }
+
+    /* ══════════════════════════════════════════
+       Configure form
+    ══════════════════════════════════════════ */
+    .form-card {
+      background: #fff;
+      border-radius: 10px;
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+      padding: 1.5rem 2rem;
+      margin-bottom: 1.5rem;
+    }
+
+    /* Form-level error banner */
+    .form-banner {
+      display: none;
+      align-items: center;
+      gap: .5rem;
+      background: #fff7ed;
+      border: 1px solid #fed7aa;
+      border-radius: 6px;
+      padding: .65rem 1rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: #c2410c;
+      margin-bottom: 1.1rem;
+    }
+    .form-banner.visible { display: flex; }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.1rem 2rem;
+    }
+    .form-group { display: flex; flex-direction: column; gap: .25rem; }
+    .form-group.full { grid-column: 1 / -1; }
+
+    .form-group label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #374151;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+    }
+    /* Required asterisk */
+    .form-group label .req { color: #ef4444; margin-left: 2px; }
+
+    .form-group input,
+    .form-group select {
+      padding: .5rem .75rem;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-family: inherit;
+      color: #1a1a2e;
+      background: #fff;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .form-group input:focus,
+    .form-group select:focus {
+      outline: none;
+      border-color: #2563eb;
+      box-shadow: 0 0 0 3px rgba(37,99,235,.12);
+    }
+
+    /* Validation states — applied via JS after touch */
+    .form-group input.invalid,
+    .form-group select.invalid {
+      border-color: #ef4444;
+      box-shadow: 0 0 0 3px rgba(239,68,68,.12);
+    }
+    .form-group input.valid,
+    .form-group select.valid {
+      border-color: #22c55e;
+      box-shadow: none;
+    }
+
+    /* Error bubble under the input */
+    .field-error {
+      display: none;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: #b91c1c;
+      background: #fee2e2;
+      border-radius: 999px;
+      padding: 2px 10px;
+      width: fit-content;
+    }
+    .field-error.visible { display: block; }
+
+    /* Help text */
+    .help-text {
+      font-size: 0.75rem;
+      color: #6b7280;
+      line-height: 1.4;
+      min-height: 1rem;
+    }
+    .help-text strong { color: #374151; }
+
+    .form-actions {
+      margin-top: 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .btn-primary {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: .55rem 1.5rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s;
+    }
+    .btn-primary:hover    { background: #1d4ed8; }
+    .btn-primary:disabled { background: #93c5fd; cursor: not-allowed; }
+
+    .form-msg {
+      font-size: 0.82rem;
+      font-weight: 500;
+      padding: .3rem .75rem;
+      border-radius: 5px;
+    }
+    .form-msg.ok  { background: #dcfce7; color: #15803d; }
+    .form-msg.err { background: #fee2e2; color: #b91c1c; }
+
+    .btn-delete {
+      background: transparent;
+      border: 1px solid #fca5a5;
+      color: #dc2626;
+      border-radius: 5px;
+      padding: 3px 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .12s;
+    }
+    .btn-delete:hover { background: #fee2e2; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Net<span>mon</span></div>
+  <nav>
+    <button class="active" onclick="showTab('dashboard', this)">Dashboard</button>
+    <button onclick="showTab('services', this)">Services</button>
+    <button onclick="showTab('logs', this)">Logs</button>
+    <button onclick="showTab('configure', this)">Configure</button>
+  </nav>
+  <div class="refresh-info" id="last-updated">Refreshing…</div>
+</header>
+
+<main>
+
+  <!-- ══ Dashboard ══ -->
+  <section id="dashboard" class="active">
+    <div class="page-title">Network Health Overview</div>
+    <div class="cards">
+      <div class="card">
+        <h3>Total Services</h3>
+        <div class="value" id="stat-total">—</div>
+      </div>
+      <div class="card passing">
+        <h3>Passing</h3>
+        <div class="value" id="stat-passing">—</div>
+      </div>
+      <div class="card failing">
+        <h3>Failing</h3>
+        <div class="value" id="stat-failing">—</div>
+      </div>
+      <div class="card unknown">
+        <h3>No Data Yet</h3>
+        <div class="value" id="stat-unknown">—</div>
+      </div>
+    </div>
+    <div class="sub-title">Current Issues</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Service</th><th>Test Type</th><th>Target</th><th>Status</th><th>Last Check</th>
+          </tr>
+        </thead>
+        <tbody id="issues-body">
+          <tr class="empty-row"><td colspan="5">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ Services ══ -->
+  <section id="services">
+    <div class="page-title">All Monitored Services</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Service</th><th>Test Type</th><th>Target / Request</th>
+            <th>Expected Response</th><th>Latency Limit</th>
+            <th>Last Response</th><th>Last Latency</th><th>Last Check</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="services-body">
+          <tr class="empty-row"><td colspan="9">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ Logs ══ -->
+  <section id="logs">
+    <div class="page-title">Recent Health Logs <span class="secondary">(last 100 entries)</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Timestamp</th><th>Service</th><th>Test Type</th>
+            <th>Response</th><th>Latency (ms)</th><th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="logs-body">
+          <tr class="empty-row"><td colspan="6">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ══ Configure ══ -->
+  <section id="configure">
+    <div class="page-title">Add / Update Monitored Service</div>
+
+    <div class="form-card">
+      <form id="config-form" novalidate onsubmit="submitConfig(event)">
+
+        <!-- Form-level error banner (shown on submit if multiple errors) -->
+        <div class="form-banner" id="form-banner">
+          ⚠ Please fix the highlighted fields before saving.
+        </div>
+
+        <div class="form-grid">
+
+          <!-- Test Type -->
+          <div class="form-group full">
+            <label for="f-test">Test Type <span class="req">*</span></label>
+            <select id="f-test">
+              <option value="" disabled selected>— select a test type —</option>
+              <option value="Dns_lookup_forward">DNS Forward Lookup</option>
+              <option value="Dns_lookup_reverse">DNS Reverse Lookup</option>
+              <option value="Ntp_test">NTP Check</option>
+              <option value="Dhcp_test">DHCP Test</option>
+              <option value="External_Website">External Website</option>
+              <option value="Internal_Website">Internal Website</option>
+            </select>
+            <span class="field-error" id="e-test"></span>
+            <p class="help-text">Choose what kind of network test to run. All help text below will update when you pick a type.</p>
+          </div>
+
+          <!-- Config ID -->
+          <div class="form-group">
+            <label for="f-id">Config ID <span class="req">*</span></label>
+            <input id="f-id" type="text" placeholder="CFG-000004" autocomplete="off" maxlength="10">
+            <span class="field-error" id="e-id"></span>
+            <p class="help-text">Format: <strong>CFG-</strong> followed by exactly 6 digits (e.g. <strong>CFG-000004</strong>). Enter an existing ID to update it.</p>
+          </div>
+
+          <!-- Service Name -->
+          <div class="form-group">
+            <label for="f-name">Service Name <span class="req">*</span></label>
+            <input id="f-name" type="text" placeholder="e.g. google.dns" autocomplete="off">
+            <span class="field-error" id="e-name"></span>
+            <p class="help-text">Letters, numbers, hyphens and dots only. e.g. <strong>google.dns</strong>, <strong>internal-web</strong>.</p>
+          </div>
+
+          <!-- IP Address -->
+          <div class="form-group">
+            <label for="f-ip">IP Address <span class="req">*</span></label>
+            <input id="f-ip" type="text" placeholder="e.g. 8.8.8.8" autocomplete="off">
+            <span class="field-error" id="e-ip"></span>
+            <p class="help-text" id="h-ip">Must be a valid IPv4 address (e.g. <strong>192.168.1.1</strong>). Select a test type above for specific guidance.</p>
+          </div>
+
+          <!-- Port -->
+          <div class="form-group">
+            <label for="f-port">Port <span class="req">*</span></label>
+            <input id="f-port" type="text" inputmode="numeric" placeholder="e.g. 53" autocomplete="off">
+            <span class="field-error" id="e-port"></span>
+            <p class="help-text" id="h-port">Integer between 0 and 65535. Select a test type above for the standard port.</p>
+          </div>
+
+          <!-- Request -->
+          <div class="form-group">
+            <label for="f-request">Request <span class="req">*</span></label>
+            <input id="f-request" type="text" placeholder="e.g. dns.google.com" autocomplete="off">
+            <span class="field-error" id="e-request"></span>
+            <p class="help-text" id="h-request">What to send in the test — varies by test type. Select a type above for details.</p>
+          </div>
+
+          <!-- Expected Response -->
+          <div class="form-group">
+            <label for="f-response">Expected Response <span class="req">*</span></label>
+            <input id="f-response" type="text" placeholder="e.g. 8.8.8.8" autocomplete="off">
+            <span class="field-error" id="e-response"></span>
+            <p class="help-text" id="h-response">What the service must return for the test to pass. Select a type above for details.</p>
+          </div>
+
+          <!-- Expected Latency -->
+          <div class="form-group full">
+            <label for="f-latency">Max Acceptable Latency (ms) <span class="req">*</span></label>
+            <input id="f-latency" type="text" inputmode="numeric" placeholder="e.g. 100" autocomplete="off" style="max-width:240px">
+            <span class="field-error" id="e-latency"></span>
+            <p class="help-text">Responses slower than this threshold will be flagged as a latency failure. Must be a positive number.</p>
+          </div>
+
+        </div><!-- /form-grid -->
+
+        <div class="form-actions">
+          <button class="btn-primary" type="submit" id="submit-btn">Add / Update Configuration</button>
+          <span class="form-msg" id="form-msg" style="display:none"></span>
+        </div>
+      </form>
+    </div>
+
+    <div class="sub-title">Current Configurations</div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Config ID</th><th>Service Name</th><th>Test Type</th>
+            <th>IP Address</th><th>Port</th><th>Request</th>
+            <th>Expected Response</th><th>Latency Limit</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="config-body">
+          <tr class="empty-row"><td colspan="9">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+
+<script>
+  // ═══════════════════════════════════════════════════════════════
+  //  Tab switching
+  // ═══════════════════════════════════════════════════════════════
+  function showTab(name, btn) {
+    document.querySelectorAll('section').forEach(s => s.classList.remove('active'));
+    document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+    document.getElementById(name).classList.add('active');
+    btn.classList.add('active');
+    if (name === 'configure') loadConfigs();
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  //  Display helpers
+  // ═══════════════════════════════════════════════════════════════
+  function badge(respOk, latOk, hasData) {
+    if (!hasData)       return '<span class="badge badge-unknown">NO DATA</span>';
+    if (respOk && latOk) return '<span class="badge badge-ok">OK</span>';
+    if (!respOk)         return '<span class="badge badge-fail">FAIL</span>';
+    return '<span class="badge badge-slow">SLOW</span>';
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '—';
+    return new Date(iso).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'medium' });
+  }
+
+  function fmtLatency(ms) {
+    if (ms === null || ms === undefined) return '—';
+    return ms.toFixed(1) + ' ms';
+  }
+
+  // XSS-safe string for innerHTML
+  function esc(str) {
+    if (str === null || str === undefined) return '—';
+    return String(str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  //  Data loaders (dashboard / services / logs)
+  // ═══════════════════════════════════════════════════════════════
+  async function loadStats() {
+    const d = await fetch('/api/stats').then(r => r.json());
+    document.getElementById('stat-total').textContent   = d.total;
+    document.getElementById('stat-passing').textContent = d.passing;
+    document.getElementById('stat-failing').textContent = d.failing;
+    document.getElementById('stat-unknown').textContent = d.unknown;
+  }
+
+  async function loadServices() {
+    const services = await fetch('/api/services').then(r => r.json());
+
+    // Issues table (dashboard)
+    const issues = services.filter(s => s.last_check && (!s.response_boolean || !s.latency_boolean));
+    const issuesTbody = document.getElementById('issues-body');
+    if (issues.length === 0) {
+      issuesTbody.innerHTML = '<tr class="all-ok"><td colspan="5">All services are passing</td></tr>';
+    } else {
+      issuesTbody.innerHTML = issues.map(s => `
+        <tr>
+          <td class="svc-name">${esc(s.service_name)}</td>
+          <td><span class="tag">${esc(s.requested_test)}</span></td>
+          <td class="mono">${esc(s.request || s.ip_address)}</td>
+          <td>${badge(s.response_boolean, s.latency_boolean, true)}</td>
+          <td class="mono secondary">${fmtTime(s.last_check)}</td>
+        </tr>`).join('');
+    }
+
+    // Full services table
+    document.getElementById('services-body').innerHTML = services.map(s => `
+      <tr>
+        <td>
+          <div class="svc-name">${esc(s.service_name)}</div>
+          <div class="secondary">${esc(s.config_id)}</div>
+        </td>
+        <td><span class="tag">${esc(s.requested_test)}</span></td>
+        <td class="mono">${esc(s.request || '—')}</td>
+        <td class="mono">${esc(s.expected_response || '—')}</td>
+        <td class="mono">${s.expected_latency} ms</td>
+        <td class="mono">${esc(s.actual_response ?? '—')}</td>
+        <td class="mono">${fmtLatency(s.actual_latency)}</td>
+        <td class="mono secondary">${fmtTime(s.last_check)}</td>
+        <td>${badge(s.response_boolean, s.latency_boolean, !!s.last_check)}</td>
+      </tr>`).join('') || '<tr class="empty-row"><td colspan="9">No services configured</td></tr>';
+  }
+
+  async function loadLogs() {
+    const logs = await fetch('/api/logs').then(r => r.json());
+    document.getElementById('logs-body').innerHTML = logs.map(l => `
+      <tr>
+        <td class="mono secondary">${fmtTime(l.timestamp)}</td>
+        <td class="svc-name">${esc(l.service_name)}</td>
+        <td><span class="tag">${esc(l.requested_test)}</span></td>
+        <td class="mono">${esc(l.actual_response)}</td>
+        <td class="mono">${fmtLatency(l.actual_latency)}</td>
+        <td>${badge(l.response_boolean, l.latency_boolean, true)}</td>
+      </tr>`).join('') || '<tr class="empty-row"><td colspan="6">No log entries yet</td></tr>';
+  }
+
+  async function refresh() {
+    try {
+      await Promise.all([loadStats(), loadServices(), loadLogs()]);
+      document.getElementById('last-updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+    } catch {
+      document.getElementById('last-updated').textContent = 'Error fetching data';
+    }
+  }
+
+  refresh();
+  setInterval(refresh, 30000);
+
+  // ═══════════════════════════════════════════════════════════════
+  //  Configure — dynamic help & placeholders
+  // ═══════════════════════════════════════════════════════════════
+
+  const HINTS = {
+    Dns_lookup_forward: {
+      ip:          { ph: '8.8.8.8',             help: 'IP address of the DNS server to query. e.g. <strong>8.8.8.8</strong>' },
+      port:        { ph: '53',                   help: 'DNS port — almost always <strong>53</strong>.' },
+      request:     { ph: 'dns.google.com',       help: 'Hostname to resolve. e.g. <strong>dns.google.com</strong>' },
+      response:    { ph: '8.8.8.8',             help: 'IP address you expect the DNS server to return. e.g. <strong>8.8.8.8</strong>' },
+    },
+    Dns_lookup_reverse: {
+      ip:          { ph: '8.8.8.8',             help: 'IP address of the DNS server to query. e.g. <strong>8.8.8.8</strong>' },
+      port:        { ph: '53',                   help: 'DNS port — almost always <strong>53</strong>.' },
+      request:     { ph: '8.8.8.8',             help: 'IP address to reverse-lookup. e.g. <strong>8.8.8.8</strong>' },
+      response:    { ph: 'dns.google.com',       help: 'Hostname you expect back. e.g. <strong>dns.google.com</strong>' },
+    },
+    Ntp_test: {
+      ip:          { ph: '216.239.35.0',         help: 'IP address of the NTP server to check. e.g. <strong>216.239.35.0</strong>' },
+      port:        { ph: '123',                  help: 'NTP port — almost always <strong>123</strong>.' },
+      request:     { ph: '(not required)',       help: 'Not used for NTP tests — enter any placeholder value.' },
+      response:    { ph: '(not required)',       help: 'Not used for NTP tests — enter any placeholder value.' },
+    },
+    Dhcp_test: {
+      ip:          { ph: '0.0.0.0',             help: 'Not used for DHCP tests — set to <strong>0.0.0.0</strong>.' },
+      port:        { ph: '0',                    help: 'Not used for DHCP tests — set to <strong>0</strong>.' },
+      request:     { ph: 'eth0',                 help: 'Network interface name to test. e.g. <strong>eth0</strong>, <strong>en0</strong>' },
+      response:    { ph: '192.168.1.0/24',       help: 'Expected subnet the interface should be on. e.g. <strong>192.168.1.0/24</strong>' },
+    },
+    External_Website: {
+      ip:          { ph: '0.0.0.0',             help: 'Not used for website tests — set to <strong>0.0.0.0</strong>.' },
+      port:        { ph: '443',                  help: '<strong>443</strong> for HTTPS, <strong>80</strong> for HTTP.' },
+      request:     { ph: 'https://example.com', help: 'Full URL to request. Must start with <strong>http://</strong> or <strong>https://</strong>' },
+      response:    { ph: '200',                  help: 'Expected HTTP status code. e.g. <strong>200</strong> (OK), <strong>301</strong> (redirect).' },
+    },
+    Internal_Website: {
+      ip:          { ph: '0.0.0.0',             help: 'Not used for website tests — set to <strong>0.0.0.0</strong>.' },
+      port:        { ph: '443',                  help: '<strong>443</strong> for HTTPS, <strong>80</strong> for HTTP.' },
+      request:     { ph: 'https://192.168.1.1', help: 'Full URL to request. Must start with <strong>http://</strong> or <strong>https://</strong>' },
+      response:    { ph: '200',                  help: 'Expected HTTP status code. e.g. <strong>200</strong> (OK).' },
+    },
+  };
+
+  function updateHelp() {
+    const type = document.getElementById('f-test').value;
+    const h = HINTS[type];
+    if (!h) return;
+    const map = { ip: 'f-ip', port: 'f-port', request: 'f-request', response: 'f-response' };
+    for (const [key, id] of Object.entries(map)) {
+      const input = document.getElementById(id);
+      input.placeholder = h[key].ph;
+      document.getElementById('h-' + key.replace('response','response')).innerHTML = h[key].help;
+    }
+    document.getElementById('h-ip').innerHTML       = h.ip.help;
+    document.getElementById('h-port').innerHTML     = h.port.help;
+    document.getElementById('h-request').innerHTML  = h.request.help;
+    document.getElementById('h-response').innerHTML = h.response.help;
+    // Re-validate ip/port if already touched, since rules may change
+    if (touched.has('f-ip'))       validateField('f-ip');
+    if (touched.has('f-port'))     validateField('f-port');
+    if (touched.has('f-request'))  validateField('f-request');
+    if (touched.has('f-response')) validateField('f-response');
+    if (touched.has('f-test'))     validateField('f-test');
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  //  Validation
+  // ═══════════════════════════════════════════════════════════════
+
+  const touched = new Set(); // tracks which fields the user has interacted with
+
+  // ── Validation primitives ──────────────────────────────────────────────────
+
+  function isIPv4(v) {
+    if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(v)) return false;
+    return v.split('.').every(p => {
+      const n = Number(p);
+      return Number.isInteger(n) && n >= 0 && n <= 255 && String(n) === p;
+    });
+  }
+
+  // Hostname: labels separated by dots, each label letters/digits/hyphens,
+  // not starting or ending with a hyphen
+  function isHostname(v) {
+    return /^[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?)*$/.test(v);
+  }
+
+  // Network interface name: letters, digits, hyphens, underscores
+  function isInterface(v) {
+    return /^[A-Za-z0-9][A-Za-z0-9\-_]*$/.test(v);
+  }
+
+  // CIDR subnet, e.g. 192.168.1.0/24
+  function isSubnet(v) {
+    if (!/^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(v)) return false;
+    const [ip, bits] = v.split('/');
+    return isIPv4(ip) && Number(bits) >= 0 && Number(bits) <= 32;
+  }
+
+  function isURL(v) {
+    return /^https?:\/\/.+\..+/.test(v);
+  }
+
+  function isHTTPStatus(v) {
+    const n = Number(v);
+    return Number.isInteger(n) && n >= 100 && n <= 599;
+  }
+
+  // Service-name-safe characters: letters, digits, hyphens, dots
+  function isSafeName(v) {
+    return /^[A-Za-z0-9][A-Za-z0-9\-\.]*$/.test(v);
+  }
+
+  // ── Field-level rules ──────────────────────────────────────────────────────
+  // Returns an error string, or null if valid
+  function getError(id) {
+    const el      = document.getElementById(id);
+    const val     = el.value.trim();
+    const testType = document.getElementById('f-test').value;
+    const isDns    = testType === 'Dns_lookup_forward' || testType === 'Dns_lookup_reverse';
+    const isWebsite = testType === 'External_Website' || testType === 'Internal_Website';
+
+    switch (id) {
+
+      case 'f-test':
+        if (!val) return 'Please select a test type.';
+        return null;
+
+      case 'f-id': {
+        if (!val) return 'Config ID is required.';
+        if (!/^CFG-\d{6}$/.test(val))
+          return 'Must follow the format CFG-XXXXXX where X is a digit (e.g. CFG-000004).';
+        return null;
+      }
+
+      case 'f-name': {
+        if (!val) return 'Service name is required.';
+        if (!isSafeName(val))
+          return 'Only letters, numbers, hyphens and dots are allowed (e.g. google.dns).';
+        if (val.length > 100) return 'Must be 100 characters or fewer.';
+        return null;
+      }
+
+      case 'f-ip': {
+        if (!val) return 'IP address is required.';
+        if (!isIPv4(val))
+          return 'Must be a valid IPv4 address — four numbers 0–255 separated by dots (e.g. 8.8.8.8). Leading zeros are not allowed.';
+        return null;
+      }
+
+      case 'f-port': {
+        if (val === '') return 'Port is required.';
+        if (!/^\d+$/.test(val)) return 'Port must be a whole number with no spaces or symbols.';
+        const n = Number(val);
+        if (n < 0 || n > 65535) return `${n} is out of range — port must be between 0 and 65535.`;
+        return null;
+      }
+
+      case 'f-request': {
+        if (!val) return 'Request is required.';
+        if (isWebsite) {
+          if (!isURL(val))
+            return 'Must be a full URL including scheme and domain (e.g. https://www.example.com).';
+        } else if (testType === 'Dns_lookup_forward') {
+          if (!isHostname(val))
+            return 'Must be a valid hostname — letters, digits, dots and hyphens only, no leading/trailing hyphens (e.g. dns.google.com).';
+        } else if (testType === 'Dns_lookup_reverse') {
+          if (!isIPv4(val))
+            return 'Reverse lookup requires the IP address to look up (e.g. 8.8.8.8).';
+        } else if (testType === 'Dhcp_test') {
+          if (!isInterface(val))
+            return 'Must be a valid interface name — letters, digits, hyphens and underscores (e.g. eth0).';
+        }
+        return null;
+      }
+
+      case 'f-response': {
+        if (!val) return 'Expected response is required.';
+        if (isWebsite) {
+          if (!isHTTPStatus(val))
+            return 'Must be a valid HTTP status code between 100 and 599 (e.g. 200).';
+        } else if (testType === 'Dns_lookup_forward') {
+          if (!isIPv4(val))
+            return 'DNS forward lookup should return an IP address (e.g. 8.8.8.8).';
+        } else if (testType === 'Dns_lookup_reverse') {
+          if (!isHostname(val))
+            return 'DNS reverse lookup should return a hostname (e.g. dns.google.com).';
+        } else if (testType === 'Dhcp_test') {
+          if (!isSubnet(val))
+            return 'Must be a valid subnet in CIDR notation (e.g. 192.168.1.0/24).';
+        }
+        return null;
+      }
+
+      case 'f-latency': {
+        if (val === '') return 'Latency limit is required.';
+        if (!/^\d+(\.\d+)?$/.test(val)) return 'Must be a positive number with no symbols (e.g. 100).';
+        const n = Number(val);
+        if (n <= 0) return 'Latency must be greater than 0 ms.';
+        if (n > 60000) return `${n} ms seems very high — are you sure? Maximum accepted is 60000 ms.`;
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function validateField(id) {
+    const err  = getError(id);
+    const el   = document.getElementById(id);
+    const errEl = document.getElementById('e-' + id.replace('f-', ''));
+
+    if (err) {
+      el.classList.add('invalid');
+      el.classList.remove('valid');
+      errEl.textContent = '⚠ ' + err;
+      errEl.classList.add('visible');
+    } else {
+      el.classList.remove('invalid');
+      el.classList.add('valid');
+      errEl.textContent = '';
+      errEl.classList.remove('visible');
+    }
+    return !err;
+  }
+
+  function clearFieldState(id) {
+    const el    = document.getElementById(id);
+    const errEl = document.getElementById('e-' + id.replace('f-', ''));
+    el.classList.remove('invalid', 'valid');
+    errEl.textContent = '';
+    errEl.classList.remove('visible');
+  }
+
+  const ALL_FIELDS = ['f-test','f-id','f-name','f-ip','f-port','f-request','f-response','f-latency'];
+
+  // Attach blur listeners — validate only after first interaction
+  ALL_FIELDS.forEach(id => {
+    const el = document.getElementById(id);
+    el.addEventListener('blur', () => {
+      touched.add(id);
+      validateField(id);
+    });
+    // For select, also validate on change
+    if (el.tagName === 'SELECT') {
+      el.addEventListener('change', () => {
+        touched.add(id);
+        updateHelp();
+        validateField(id);
+      });
+    }
+    // Live re-validate after error is shown (on input)
+    el.addEventListener('input', () => {
+      if (touched.has(id)) validateField(id);
+    });
+  });
+
+  // ═══════════════════════════════════════════════════════════════
+  //  Form submit
+  // ═══════════════════════════════════════════════════════════════
+  async function submitConfig(e) {
+    e.preventDefault();
+
+    // Mark all fields as touched and validate
+    ALL_FIELDS.forEach(id => touched.add(id));
+    const results = ALL_FIELDS.map(id => validateField(id));
+    const errorCount = results.filter(ok => !ok).length;
+
+    const banner = document.getElementById('form-banner');
+    if (errorCount > 0) {
+      banner.classList.add('visible');
+      // Scroll to and focus the first invalid field
+      const firstBad = ALL_FIELDS.find(id => !validateField(id));
+      if (firstBad) document.getElementById(firstBad).focus();
+      return;
+    }
+    banner.classList.remove('visible');
+
+    const btn = document.getElementById('submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+
+    const payload = {
+      config_id:         document.getElementById('f-id').value.trim(),
+      requested_test:    document.getElementById('f-test').value,
+      service_name:      document.getElementById('f-name').value.trim(),
+      ip_address:        document.getElementById('f-ip').value.trim(),
+      port:              parseInt(document.getElementById('f-port').value, 10),
+      request:           document.getElementById('f-request').value.trim(),
+      expected_response: document.getElementById('f-response').value.trim(),
+      expected_latency:  parseFloat(document.getElementById('f-latency').value),
+    };
+
+    try {
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        showFormMsg('Configuration saved successfully.', 'ok');
+        resetForm();
+        loadConfigs();
+        refresh();
+      } else {
+        showFormMsg('Server error — configuration could not be saved.', 'err');
+      }
+    } catch {
+      showFormMsg('Network error — is the server running?', 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Add / Update Configuration';
+    }
+  }
+
+  function showFormMsg(text, kind) {
+    const el = document.getElementById('form-msg');
+    el.textContent = text;
+    el.className = 'form-msg ' + kind;
+    el.style.display = 'inline-block';
+    setTimeout(() => { el.style.display = 'none'; }, 5000);
+  }
+
+  function resetForm() {
+    document.getElementById('config-form').reset();
+    touched.clear();
+    ALL_FIELDS.forEach(id => clearFieldState(id));
+    document.getElementById('form-banner').classList.remove('visible');
+    // Reset help text to defaults
+    ['h-ip','h-port','h-request','h-response'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = 'Select a test type above for specific guidance.';
+    });
+    document.getElementById('f-ip').placeholder       = 'e.g. 8.8.8.8';
+    document.getElementById('f-port').placeholder     = 'e.g. 53';
+    document.getElementById('f-request').placeholder  = 'e.g. dns.google.com';
+    document.getElementById('f-response').placeholder = 'e.g. 8.8.8.8';
+  }
+
+  // ═══════════════════════════════════════════════════════════════
+  //  Config table (delete + load)
+  // ═══════════════════════════════════════════════════════════════
+  async function deleteConfig(id) {
+    if (!confirm(`Delete configuration "${id}"?\n\nThis cannot be undone.`)) return;
+    const res = await fetch('/api/config/' + encodeURIComponent(id), { method: 'DELETE' });
+    if (res.ok) {
+      loadConfigs();
+      refresh();
+    } else {
+      alert('Could not delete — the server returned an error.');
+    }
+  }
+
+  async function loadConfigs() {
+    const services = await fetch('/api/services').then(r => r.json());
+    document.getElementById('config-body').innerHTML = services.map(s => `
+      <tr>
+        <td class="mono">${esc(s.config_id)}</td>
+        <td class="svc-name">${esc(s.service_name)}</td>
+        <td><span class="tag">${esc(s.requested_test)}</span></td>
+        <td class="mono">${esc(s.ip_address)}</td>
+        <td class="mono">${s.port}</td>
+        <td class="mono">${esc(s.request)}</td>
+        <td class="mono">${esc(s.expected_response)}</td>
+        <td class="mono">${s.expected_latency} ms</td>
+        <td><button class="btn-delete" onclick="deleteConfig('${esc(s.config_id)}')">Delete</button></td>
+      </tr>`).join('') || '<tr class="empty-row"><td colspan="9">No configurations yet</td></tr>';
+  }
+
+  loadConfigs();
+</script>
+</body>
+</html>
